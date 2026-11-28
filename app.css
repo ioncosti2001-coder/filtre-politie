@@ -8,6 +8,7 @@
   --safe-top:max(10px, env(safe-area-inset-top));
   --safe-bot:max(10px, env(safe-area-inset-bottom));
   --sheet:168px;
+  --sheet-collapsed:calc(96px + env(safe-area-inset-bottom, 0px));
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
@@ -109,3 +110,31 @@ body.hist .sheet{/* taller default in history */}
 body.leaflet #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(1.05) saturate(.7)}
 body.leaflet .leaflet-container{background:#0B0D12}
 body.leaflet .leaflet-top.leaflet-right{display:none}  /* pinch-zoom is enough; +/- overlapped the top bar */
+
+/* ---- collapsible filters + sheet (Android WebView touch) ---- */
+#histbar{padding:10px 12px 12px}
+#histbar.collapsed{padding-bottom:10px}
+.histhead{display:flex;align-items:center;gap:8px}
+#filtToggle,#sheetToggle{
+  appearance:none;border:1px solid var(--line-strong);background:var(--elev);color:var(--text);
+  border-radius:14px;min-height:44px;padding:0 14px;font-size:13px;font-weight:750;white-space:nowrap}
+#filtChip.chip{
+  appearance:none;flex:1;min-height:44px;border-radius:14px;border:1px solid var(--line-strong);
+  background:var(--accent-dim);color:var(--accent);font-size:13px;font-weight:700;
+  padding:0 12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#histbar.collapsed #filtBody{display:none}
+#histbar.collapsed #filtChip{display:block}
+#histbar:not(.collapsed) #filtChip{display:none}
+#histbar:not(.collapsed) #filtToggle{margin-left:auto}
+
+#grab{touch-action:none;-webkit-user-select:none;user-select:none;cursor:grab;padding:8px 12px 8px;text-align:center}
+#grab .handle, #grab i.handle, #grab > i{
+  display:block;width:48px;height:6px;background:rgba(255,255,255,.42);border-radius:99px;margin:4px auto 8px}
+.grabrow{display:flex;align-items:center;gap:8px;text-align:left}
+#sum{flex:1;font-size:13px;color:var(--muted);font-weight:600;line-height:1.35;min-width:0}
+.sheet.collapsed{height:var(--sheet-collapsed)!important}
+.sheet.collapsed #list{display:none}
+.sheet.collapsed #grab{padding-bottom:calc(10px + var(--safe-bot))}
+.sheet.dragging{transition:none!important}
+.sheet.dragging #grab{cursor:grabbing}
+#tabs, .fab{transition:bottom .28s cubic-bezier(.22,.8,.3,1)}
