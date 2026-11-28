@@ -108,3 +108,115 @@ async function load(){
 }
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 load(); setInterval(load,20000); setInterval(build,15000);
+
+/* ---------- Istoric ---------- */
+const DOW_L=['Du','Lu','Ma','Mi','Jo','Vi','Sâ'];
+let mode='live', hist=null, histLayer=L.layerGroup(), filt={dows:new Set([0,1,2,3,4,5,6]), hfrom:0, hto:24, dfrom:null, dto:null};
+
+function zhParts(ts){
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const p={}; for(const x of fmt.formatToParts(new Date(ts*1000))) p[x.type]=x.value;
+  const dow={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6}[p.weekday]??0;
+  return {dow, hour:+p.hour, minute:+p.minute, day:`${p.year}-${p.month}-${p.day}`};
+}
+function fillHistControls(){
+  if($('#hfrom').options.length) return;
+  for(let h=0;h<=24;h++){const o1=new Option((h<10?'0':'')+h+':00',h),o2=new Option((h<10?'0':'')+h+':00',h);$('#hfrom').add(o1);$('#hto').add(o2)}
+  $('#hfrom').value='0'; $('#hto').value='24';
+  $('#dows').innerHTML=DOW_L.map((n,i)=>`<button type="button" data-d="${i}" class="on">${n}</button>`).join('');
+  $('#dows').onclick=e=>{const b=e.target.closest('button'); if(!b)return; const d=+b.dataset.d; if(filt.dows.has(d)){if(filt.dows.size>1)filt.dows.delete(d)} else filt.dows.add(d); b.classList.toggle('on',filt.dows.has(d)); renderHist()};
+  $('#hfrom').onchange=$('#hto').onchange=$('#dfrom').onchange=$('#dto').onchange=()=>{
+    filt.hfrom=+$('#hfrom').value; filt.hto=+$('#hto').value; filt.dfrom=$('#dfrom').value||null; filt.dto=$('#dto').value||null; renderHist()};
+}
+function unpackHist(raw){
+  // accept either compact [id,ts,lat,lng,place,kind] or object rows
+  return (raw||[]).map(a=>Array.isArray(a)?{msg_id:a[0],ts:a[1],lat:a[2],lng:a[3],place:a[4],kind:a[5]}:a);
+}
+function inFilt(a){
+  const d=zhParts(a.ts), dow=d.dow, hr=d.hour+d.minute/60;
+  if(!filt.dows.has(dow)) return false;
+  if(filt.hfrom<filt.hto){ if(hr<filt.hfrom||hr>=filt.hto) return false; }
+  else if(filt.hfrom>filt.hto){ if(hr<filt.hfrom && hr>=filt.hto) return false; }
+  const day=d.day;
+  if(filt.dfrom && day<filt.dfrom) return false;
+  if(filt.dto && day>filt.dto) return false;
+  return true;
+}
+function cluster150(items){
+  const groups=[];
+  for(const a of items){
+    const g=groups.find(g=>dist([g.lat,g.lng],[a.lat,a.lng])<250);
+    if(g){ g.all.push(a); g.lat=(g.lat*(g.all.length-1)+a.lat)/g.all.length; g.lng=(g.lng*(g.all.length-1)+a.lng)/g.all.length; }
+    else groups.push({lat:a.lat,lng:a.lng,place:a.place,all:[a]});
+  }
+  groups.sort((a,b)=>b.all.length-a.all.length);
+  return groups;
+}
+function hourDays(all){
+  const dows=[0,0,0,0,0,0,0], hours=Array(24).fill(0);
+  let last=0;
+  for(const a of all){const d=zhParts(a.ts); dows[d.dow]++; hours[d.hour]++; if(a.ts>last)last=a.ts}
+  const topD=dows.map((n,i)=>[n,i]).sort((a,b)=>b[0]-a[0]).filter(x=>x[0]).slice(0,3).map(x=>DOW_L[x[1]]);
+  const topH=hours.map((n,i)=>[n,i]).sort((a,b)=>b[0]-a[0]).filter(x=>x[0]).slice(0,3).map(x=>((x[1]<10?'0':'')+x[1]+':00'));
+  return {topD,topH,last,n:all.length};
+}
+function heatIcon(n){
+  const s=Math.min(28,14+Math.sqrt(n)*3), a=Math.min(.75,.28+n/40);
+  return L.divIcon({className:'',iconSize:[s,s],iconAnchor:[s/2,s/2],
+    html:`<div style="width:${s}px;height:${s}px;border-radius:50%;background:rgba(217,48,37,${a});border:1px solid rgba(140,20,16,.7);display:flex;align-items:center;justify-content:center;color:#fff;font:700 10px/1 system-ui">${n>1?n:''}</div>`});
+}
+function renderHist(){
+  if(!hist) return;
+  fillHistControls();
+  const items=hist.filter(inFilt);
+  const groups=cluster150(items);
+  histLayer.clearLayers();
+  for(const g of groups){
+    const st=hourDays(g.all);
+    const body=`<div class="pl">${esc(g.place||'Loc')}</div><div class="mt">${st.n} raport${st.n===1?'':'e'} · de obicei ${st.topD.join(', ')||'–'} · ${st.topH.join(', ')||'–'}<br>ultima: ${ago(Math.floor(Date.now()/1000)-st.last).replace('acum ','acum ')}</div>
+      <a class="gm" target="_blank" rel="noopener" href="${gmUrl(g.lat,g.lng)}">🗺️ Deschide în Google Maps</a>`;
+    L.marker([g.lat,g.lng],{icon:heatIcon(g.all.length)}).bindPopup(body,{maxWidth:280}).addTo(histLayer);
+  }
+  if(groups.length) try{map.fitBounds(L.latLngBounds(groups.map(g=>[g.lat,g.lng])).pad(.25),{maxZoom:13})}catch(e){}
+  $('#count').textContent=items.length;
+  $('#sum').textContent=items.length?`${items.length} alerte în filtru · ${groups.length} locuri · trage în sus pentru top`:`Nicio alertă în acest filtru`;
+  const top=groups.slice(0,40).map((g,i)=>{
+    const st=hourDays(g.all);
+    return `<div class="it" data-ll="${g.lat},${g.lng}"><div class="dot rk" style="background:#d93025">${i+1}</div><div class="tx">
+      <div class="pl">${esc(g.place||'Loc')}</div>
+      <div class="mt">${st.n}× · ${st.topD.join(', ')||'–'} · ${st.topH.join(', ')||'–'} · ultima ${ago(Math.floor(Date.now()/1000)-st.last)}</div>
+      <a class="gm" target="_blank" rel="noopener" href="${gmUrl(g.lat,g.lng)}">🗺️ Google Maps</a></div></div>`;
+  }).join('');
+  $('#list').innerHTML=top||'<div class="empty">Nicio alertă în acest filtru.</div>';
+  document.querySelectorAll('.it').forEach(el=>el.addEventListener('click',e=>{ if(e.target.closest('a'))return; const [la,ln]=el.dataset.ll.split(',').map(Number); map.setView([la,ln],15);}));
+}
+function setMode(m){
+  mode=m;
+  document.body.classList.toggle('hist', m==='hist');
+  $('#top').classList.toggle('hist', m==='hist');
+  $('#tabLive').classList.toggle('on', m==='live');
+  $('#tabHist').classList.toggle('on', m==='hist');
+  if(m==='hist'){ map.removeLayer(layer); histLayer.addTo(map); setSheet(true); renderHist(); loadHist(); }
+  else { map.removeLayer(histLayer); layer.addTo(map); setSheet(false); build(); }
+}
+async function fetchHistApi(){
+  const r=await fetch('api/history?days=90',{credentials:'same-origin',headers:{'X-K':localStorage.k||''}});
+  if(!r.ok) throw r.status; const d=await r.json(); return unpackHist(d.alerts);
+}
+async function fetchHistGist(){
+  if(!GIST) throw 'lipsește gist-ul';
+  const r=await fetch('https://api.github.com/gists/'+GIST,{headers:{Accept:'application/vnd.github+json'}});
+  if(!r.ok) throw r.status; const g=await r.json(); const f=g.files&&g.files['history.json']; if(!f) return [];
+  const d=JSON.parse(f.content); return unpackHist(d.alerts);
+}
+async function loadHist(){
+  try{
+    hist=await (CFG.mode==='gist'?fetchHistGist():fetchHistApi());
+    const days=[...hist].map(a=>zhParts(a.ts).day).sort();
+    if(days.length){ if(!$('#dfrom').value)$('#dfrom').value=days[0]; if(!$('#dto').value)$('#dto').value=days[days.length-1];
+      $('#dfrom').min=days[0]; $('#dto').max=days[days.length-1]; }
+    renderHist();
+  }catch(e){ $('#sum').textContent='Nu pot încărca istoricul ('+e+')'; }
+}
+$('#tabLive').onclick=()=>setMode('live');
+$('#tabHist').onclick=()=>setMode('hist');
