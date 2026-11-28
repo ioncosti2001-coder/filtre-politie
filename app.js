@@ -201,7 +201,7 @@ function build(){
   $('#list').innerHTML=`<label class="tg"><input type="checkbox" id="chk" ${showCleared?'checked':''}> arată și cele marcate „plecat”</label>`+(html.join('')||'<div class="empty">Nicio alertă activă acum.</div>');
   const chk=$('#chk'); if(chk) chk.onchange=e=>{showCleared=e.target.checked;build()};
   bindListClicks();
-  const b=$('#banner'), stale=!data.collector_ts||(now-data.collector_ts>420);
+  const b=$('#banner'), stale=!data.collector_ts||(now-data.collector_ts>15*60);  // 15 min: publish cadence + gist CDN, not last Telegram message
   b.hidden=!stale; b.style.display=stale?'block':'none';
   b.textContent=!data.collector_ts?'Încă nu e conectat la Telegram – harta e goală până se face autentificarea.':'Nu primesc date noi de la Telegram. Alertele afișate pot fi vechi.';
 }
