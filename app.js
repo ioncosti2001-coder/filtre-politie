@@ -208,10 +208,139 @@ function build(){
 function bindListClicks(){
   document.querySelectorAll('.it').forEach(el=>el.addEventListener('click',e=>{
     if(e.target.closest('a')) return;
-    const [la,ln]=el.dataset.ll.split(',').map(Number); MapUI.pan(la,ln,15); setSheet(false);
+    const [la,ln]=el.dataset.ll.split(',').map(Number); MapUI.pan(la,ln,15); applySheet('half');
   }));
 }
-function setSheet(open){expanded=open; document.documentElement.style.setProperty('--sheet', open?(mode==='hist'?'62%':'62%'):(mode==='hist'?'42%':'168px'));}
+/* ---- sheet + filter panel (remembered, draggable in Android WebView) ---- */
+const DOW_FULL=['Duminică','Luni','Marți','Miercuri','Joi','Vineri','Sâmbătă'];
+let sheetState=(localStorage.sheetLive||'half');
+let filtOpen=localStorage.filtOpen!=='0';
+let sheetDragging=false, sheetMoved=0;
+
+function sheetKey(){return mode==='hist'?'sheetHist':'sheetLive'}
+function sheetSnaps(){
+  const H=window.innerHeight;
+  return {collapsed:collapsedPx(), half:Math.round(H*0.42), full:Math.round(H*0.72)};
+}
+function collapsedPx(){
+  const raw=getComputedStyle(document.documentElement).getPropertyValue('--safe-bot').trim();
+  const bot=parseFloat(raw)||0;
+  return 96+bot;
+}
+function applySheet(state, persist=true){
+  const snaps=sheetSnaps();
+  sheetState=state||'half';
+  expanded=sheetState!=='collapsed';
+  const sheet=$('#sheet');
+  if(sheetState==='collapsed'){
+    document.documentElement.style.setProperty('--sheet', 'var(--sheet-collapsed)');
+    if(sheet) sheet.classList.add('collapsed');
+  }else{
+    document.documentElement.style.setProperty('--sheet', (sheetState==='full'?snaps.full:snaps.half)+'px');
+    if(sheet) sheet.classList.remove('collapsed');
+  }
+  const btn=$('#sheetToggle');
+  if(btn){
+    btn.textContent=sheetState==='collapsed'?'Arată lista':'Ascunde';
+    btn.setAttribute('aria-expanded', sheetState!=='collapsed'?'true':'false');
+    btn.setAttribute('aria-label', sheetState==='collapsed'?'Arată lista':'Ascunde lista');
+  }
+  if(persist) localStorage[sheetKey()]=sheetState;
+}
+function setSheet(open){ applySheet(open ? (sheetState==='full'?'full':'half') : 'collapsed'); }
+function toggleSheet(){ applySheet(sheetState==='collapsed' ? (localStorage[sheetKey()+'Open']||'half') : 'collapsed'); }
+function rememberOpenHeight(){ if(sheetState!=='collapsed') localStorage[sheetKey()+'Open']=sheetState; }
+
+function filtSummary(){
+  const days=[...filt.dows].sort((a,b)=>a-b);
+  let dlabel;
+  if(days.length===7) dlabel='Toate zilele';
+  else if(days.length===5 && days[0]===1 && days[4]===5) dlabel='Lu–Vi';
+  else dlabel=days.map(i=>DOW_L[i]).join(', ');
+  const h=`${String(filt.hfrom).padStart(2,'0')}–${String(filt.hto).padStart(2,'0')}h`;
+  const range=(filt.dfrom||filt.dto)?` · ${filt.dfrom||'…'}–${filt.dto||'…'}`:'';
+  return `${dlabel} · ${h}${range}`;
+}
+function applyFilt(open, persist=true){
+  filtOpen=open;
+  const bar=$('#histbar');
+  if(bar) bar.classList.toggle('collapsed', !filtOpen);
+  const btn=$('#filtToggle'), chip=$('#filtChip');
+  if(btn){
+    btn.textContent=filtOpen?'Ascunde filtrele':'Arată filtrele';
+    btn.setAttribute('aria-expanded', filtOpen?'true':'false');
+  }
+  if(chip){
+    chip.textContent=filtSummary();
+    chip.hidden=filtOpen;
+  }
+  if(persist) localStorage.filtOpen=filtOpen?'1':'0';
+}
+
+function bindSheetDrag(){
+  const grab=$('#grab'), sheet=$('#sheet');
+  if(!grab||!sheet||grab.dataset.bound) return;
+  grab.dataset.bound='1';
+  let startY=0, startH=0, lastY=0, lastT=0, vel=0, pid=null;
+  const yOf=e=> (e.clientY!=null?e.clientY:(e.touches&&e.touches[0]?e.touches[0].clientY:lastY));
+  function down(e){
+    if(e.target.closest('#sheetToggle')) return;
+    sheetDragging=true; sheetMoved=0;
+    startY=lastY=yOf(e); startH=sheet.getBoundingClientRect().height;
+    lastT=performance.now(); vel=0;
+    sheet.classList.add('dragging');
+    sheet.style.transition='none';
+    if(e.pointerId!=null && grab.setPointerCapture) try{ grab.setPointerCapture(e.pointerId); pid=e.pointerId; }catch(_){}
+  }
+  function move(e){
+    if(!sheetDragging) return;
+    if(e.cancelable) e.preventDefault();
+    const y=yOf(e), now=performance.now(), dy=startY-y;
+    sheetMoved=Math.max(sheetMoved, Math.abs(y-startY));
+    const dt=now-lastT; if(dt>0) vel=(y-lastY)/dt;
+    lastY=y; lastT=now;
+    const snaps=sheetSnaps();
+    const min=collapsedPx();
+    const max=snaps.full;
+    const h=Math.max(min, Math.min(max, startH+dy));
+    document.documentElement.style.setProperty('--sheet', h+'px');
+    sheet.classList.toggle('collapsed', h < min+24);
+  }
+  function up(e){
+    if(!sheetDragging) return;
+    sheetDragging=false;
+    sheet.classList.remove('dragging');
+    sheet.style.transition='';
+    const h=sheet.getBoundingClientRect().height;
+    const snaps=sheetSnaps();
+    const min=collapsedPx();
+    let state;
+    if(vel>0.7) state='collapsed';           // flicked down
+    else if(vel<-0.7) state='full';          // flicked up
+    else {
+      const pts=[['collapsed',min],['half',snaps.half],['full',snaps.full]];
+      state=pts.reduce((b,p)=>Math.abs(p[1]-h)<Math.abs(b[1]-h)?p:b)[0];
+    }
+    applySheet(state);
+    rememberOpenHeight();
+  }
+  // Pointer events (Chromium WebView). touch-action:none on #grab; move is non-passive.
+  grab.addEventListener('pointerdown', down, {passive:true});
+  grab.addEventListener('pointermove', move, {passive:false});
+  grab.addEventListener('pointerup', up, {passive:true});
+  grab.addEventListener('pointercancel', up, {passive:true});
+  // Touch fallback for older WebViews that skip pointer events
+  grab.addEventListener('touchstart', down, {passive:true});
+  grab.addEventListener('touchmove', move, {passive:false});
+  grab.addEventListener('touchend', up, {passive:true});
+  grab.addEventListener('touchcancel', up, {passive:true});
+  grab.addEventListener('click', e=>{
+    if(sheetMoved>12){ e.preventDefault(); e.stopPropagation(); return; }
+    if(e.target.closest('#sheetToggle')) return;
+    toggleSheet(); rememberOpenHeight();
+  });
+  $('#sheetToggle').addEventListener('click', e=>{ e.stopPropagation(); toggleSheet(); rememberOpenHeight(); });
+}
 
 function zhParts(ts){
   const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Zurich',weekday:'short',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -224,9 +353,9 @@ function fillHistControls(){
   for(let h=0;h<=24;h++){const lab=(h<10?'0':'')+h+':00'; $('#hfrom').add(new Option(lab,h)); $('#hto').add(new Option(lab,h));}
   $('#hfrom').value='0'; $('#hto').value='24';
   $('#dows').innerHTML=DOW_L.map((n,i)=>`<button type="button" data-d="${i}" class="on">${n}</button>`).join('');
-  $('#dows').onclick=e=>{const b=e.target.closest('button'); if(!b)return; const d=+b.dataset.d; if(filt.dows.has(d)){if(filt.dows.size>1)filt.dows.delete(d)} else filt.dows.add(d); b.classList.toggle('on',filt.dows.has(d)); renderHist()};
+  $('#dows').onclick=e=>{const b=e.target.closest('button'); if(!b)return; const d=+b.dataset.d; if(filt.dows.has(d)){if(filt.dows.size>1)filt.dows.delete(d)} else filt.dows.add(d); b.classList.toggle('on',filt.dows.has(d)); applyFilt(filtOpen,false); renderHist()};
   $('#hfrom').onchange=$('#hto').onchange=$('#dfrom').onchange=$('#dto').onchange=()=>{
-    filt.hfrom=+$('#hfrom').value; filt.hto=+$('#hto').value; filt.dfrom=$('#dfrom').value||null; filt.dto=$('#dto').value||null; renderHist()};
+    filt.hfrom=+$('#hfrom').value; filt.hto=+$('#hto').value; filt.dfrom=$('#dfrom').value||null; filt.dto=$('#dto').value||null; applyFilt(filtOpen,false); renderHist()};
 }
 function unpackHist(raw){ return (raw||[]).map(a=>Array.isArray(a)?{msg_id:a[0],ts:a[1],lat:a[2],lng:a[3],place:a[4],kind:a[5]}:a); }
 function inFilt(a){
@@ -294,8 +423,11 @@ function setMode(m){
   $('#tabLive').setAttribute('aria-selected', m==='live');
   $('#tabHist').setAttribute('aria-selected', m==='hist');
   const bar=$('#histbar'); if(bar) bar.hidden=m!=='hist';
-  if(m==='hist'){ MapUI.showHist(); setSheet(true); renderHist(); loadHist(); }
-  else { MapUI.clearHist(); MapUI.showLive(); setSheet(false); build(); }
+  applyFilt(filtOpen, false);
+  const remembered=localStorage[sheetKey()] || (m==='hist'?'half':'half');
+  applySheet(remembered, false);
+  if(m==='hist'){ MapUI.showHist(); renderHist(); loadHist(); }
+  else { MapUI.clearHist(); MapUI.showLive(); build(); }
 }
 
 async function fetchApi(){
@@ -350,7 +482,10 @@ async function loadHist(){
   }catch(e){ $('#sum').textContent='Nu pot încărca istoricul ('+e+')'; }
 }
 
-$('#grab').onclick=()=>setSheet(!expanded);
+bindSheetDrag();
+window.addEventListener('resize',()=>{if(!sheetDragging) applySheet(sheetState,false)});
+$('#filtToggle').onclick=()=>applyFilt(!filtOpen);
+$('#filtChip').onclick=()=>applyFilt(true);
 $('#ttl').value=String(ttl||'');
 $('#ttl').onchange=e=>{ttl=+e.target.value;localStorage.ttl=ttl;build()};
 $('#fab').onclick=()=>{ if(!navigator.geolocation)return alert('Fără geolocație');
@@ -362,7 +497,15 @@ if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch
 (async()=>{
   await MapUI.init();
   await load();
-  if((hs.get('tab')||qs.get('tab')||'')==='hist') setMode('hist');
+  const tab0=(hs.get('tab')||qs.get('tab')||'');
+  if(tab0==='hist') setMode('hist');
+  // screenshot / deep-link overrides
+  const sh=hs.get('sheet')||qs.get('sheet');
+  const fo=hs.get('filt')||qs.get('filt');
+  if(sh==='collapsed'||sh==='half'||sh==='full') applySheet(sh);
+  if(fo==='0'||fo==='1') applyFilt(fo==='1');
+  else applyFilt(filtOpen, false);
+  if(!sh) applySheet(localStorage[sheetKey()]||'half', false);
   setInterval(load,20000);
   setInterval(()=>{ if(mode==='live') build(); },15000);
 })();
