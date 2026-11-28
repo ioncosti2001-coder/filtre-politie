@@ -224,7 +224,7 @@ function sheetSnaps(){
   let full=Math.round(H*0.72), half=Math.round(H*0.42);
   // Keep Live/Istoric tabs in the gap under the filter panel so they don't cover the controls.
   if(bar && !bar.hidden){
-    const gap=bar.getBoundingClientRect().bottom + 8 + 56; // 8px + tab bar
+    const gap=bar.getBoundingClientRect().bottom + 10 + 58; // gap + tab bar
     const maxH=Math.max(Math.round(H*0.36), Math.round(H-gap));
     full=Math.min(full, maxH);
     half=Math.min(half, full);
@@ -493,6 +493,18 @@ async function loadHist(){
 }
 
 bindSheetDrag();
+(function watchFiltBar(){
+  const bar=$('#histbar');
+  if(!bar || bar.dataset.ro) return;
+  bar.dataset.ro='1';
+  if(typeof ResizeObserver==='undefined') return;
+  let t=null;
+  new ResizeObserver(()=>{
+    if(sheetDragging) return;
+    clearTimeout(t);
+    t=setTimeout(()=>{ if(!sheetDragging) applySheet(sheetState,false); }, 50);
+  }).observe(bar);
+})();
 window.addEventListener('resize',()=>{if(!sheetDragging) applySheet(sheetState,false)});
 $('#filtToggle').onclick=()=>applyFilt(!filtOpen);
 $('#filtChip').onclick=()=>applyFilt(true);
