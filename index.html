@@ -38,15 +38,21 @@
 </div>
 <div id="banner" hidden></div>
 <div id="histbar" class="glass" hidden>
-  <div id="dows" class="pills" role="group" aria-label="Zilele săptămânii"></div>
-  <div class="row">
-    <label>Ore
-      <select id="hfrom" aria-label="De la ora"></select>
-      <span class="sep">–</span>
-      <select id="hto" aria-label="Până la ora"></select>
-    </label>
-    <label>De la <input type="date" id="dfrom"></label>
-    <label>Până <input type="date" id="dto"></label>
+  <div class="histhead">
+    <button type="button" id="filtToggle" aria-expanded="true">Ascunde filtrele</button>
+    <button type="button" id="filtChip" class="chip" hidden></button>
+  </div>
+  <div id="filtBody">
+    <div id="dows" class="pills" role="group" aria-label="Zilele săptămânii"></div>
+    <div class="row">
+      <label>Ore
+        <select id="hfrom" aria-label="De la ora"></select>
+        <span class="sep">–</span>
+        <select id="hto" aria-label="Până la ora"></select>
+      </label>
+      <label>De la <input type="date" id="dfrom"></label>
+      <label>Până <input type="date" id="dto"></label>
+    </div>
   </div>
 </div>
 <button id="fab" class="fab" title="Locația mea" aria-label="Arată locația mea">
@@ -61,7 +67,13 @@
   <button id="tabHist" role="tab" aria-selected="false">Istoric</button>
 </div>
 <div id="sheet" class="sheet">
-  <div id="grab"><i></i><span id="sum">Se încarcă…</span></div>
+  <div id="grab">
+    <i class="handle" aria-hidden="true"></i>
+    <div class="grabrow">
+      <span id="sum">Se încarcă…</span>
+      <button type="button" id="sheetToggle" aria-expanded="true">Ascunde</button>
+    </div>
+  </div>
   <div id="list"></div>
 </div>
 <script src="vendor/leaflet.js"></script>
