@@ -220,7 +220,16 @@ let sheetDragging=false, sheetMoved=0;
 function sheetKey(){return mode==='hist'?'sheetHist':'sheetLive'}
 function sheetSnaps(){
   const H=window.innerHeight;
-  return {collapsed:collapsedPx(), half:Math.round(H*0.42), full:Math.round(H*0.72)};
+  const bar=$('#histbar');
+  let full=Math.round(H*0.72), half=Math.round(H*0.42);
+  // Keep Live/Istoric tabs in the gap under the filter panel so they don't cover the controls.
+  if(bar && !bar.hidden){
+    const gap=bar.getBoundingClientRect().bottom + 8 + 56; // 8px + tab bar
+    const maxH=Math.max(Math.round(H*0.36), Math.round(H-gap));
+    full=Math.min(full, maxH);
+    half=Math.min(half, full);
+  }
+  return {collapsed:collapsedPx(), half, full};
 }
 function collapsedPx(){
   const raw=getComputedStyle(document.documentElement).getPropertyValue('--safe-bot').trim();
@@ -275,6 +284,7 @@ function applyFilt(open, persist=true){
     chip.hidden=filtOpen;
   }
   if(persist) localStorage.filtOpen=filtOpen?'1':'0';
+  if(sheetState!=='collapsed') applySheet(sheetState, false);
 }
 
 function bindSheetDrag(){
