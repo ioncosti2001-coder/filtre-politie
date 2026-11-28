@@ -59,9 +59,22 @@ const MapUI=(()=>{
   const start={lat:47.3769,lng:8.5417,zoom:11};
   let engine='leaflet', gmap=null, lmap=null, lLive=null, lHist=null, gLive=[], gHeat=null, gMe=null, info=null, fitted=false;
   function ready(){return engine==='google'?!!gmap:!!lmap}
+  function startLeaflet(){
+    // wipe a failed Google overlay so Leaflet can take the same container
+    const el=$('#map'); if(el) el.innerHTML='';
+    document.body.classList.add('leaflet');
+    if(lmap) return;
+    L.Icon.Default.imagePath='vendor/images/';
+    lmap=L.map('map',{zoomControl:false,attributionControl:false}).setView([start.lat,start.lng],start.zoom);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(lmap);
+    lLive=L.layerGroup().addTo(lmap); lHist=L.layerGroup();
+    engine='leaflet';
+  }
   async function init(){
     if(MAPS_KEY){
       try{
+        window.gm_authFailure_seen=null;
+        window.gm_authFailure=function(){ window.gm_authFailure_seen='gm_authFailure'; };
         await loadGoogle(MAPS_KEY);
         gmap=new google.maps.Map($('#map'),{
           center:start, zoom:start.zoom, disableDefaultUI:true, zoomControl:true, clickableIcons:false,
@@ -70,16 +83,13 @@ const MapUI=(()=>{
         });
         info=new google.maps.InfoWindow();
         engine='google'; document.body.classList.remove('leaflet');
+        // ApiNotActivated / RefererNotAllowed / BillingNotEnabled fire shortly after Map()
+        await new Promise(r=>setTimeout(r,2500));
+        if(window.gm_authFailure_seen) throw new Error(window.gm_authFailure_seen);
         return;
-      }catch(e){ console.warn('Google Maps unavailable, Leaflet fallback', e); }
+      }catch(e){ console.warn('Google Maps unavailable, Leaflet fallback', e); gmap=null; }
     }
-    document.body.classList.add('leaflet');
-    L.Icon.Default.imagePath='vendor/images/';
-    lmap=L.map('map',{zoomControl:false,attributionControl:false}).setView([start.lat,start.lng],start.zoom);
-    L.control.zoom({position:'topright'}).addTo(lmap);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(lmap);
-    lLive=L.layerGroup().addTo(lmap); lHist=L.layerGroup();
-    engine='leaflet';
+    startLeaflet();
   }
   function loadGoogle(key){
     if(window.google&&google.maps) return Promise.resolve();
@@ -87,13 +97,20 @@ const MapUI=(()=>{
       const t=setTimeout(()=>rej(new Error('timeout')),12000);
       window.__gmapsInit=()=>{clearTimeout(t);res()};
       const s=document.createElement('script');
-      s.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&libraries=visualization&callback=__gmapsInit&language=ro`;
+      s.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__gmapsInit&language=ro`;
+      s.async=true;
       s.onerror=()=>{clearTimeout(t);rej(new Error('script'));};
       document.head.appendChild(s);
     });
   }
   function clearLive(){ if(engine==='google'){ gLive.forEach(m=>m.setMap(null)); gLive=[]; if(info) info.close(); } else if(lLive) lLive.clearLayers(); }
-  function clearHist(){ if(engine==='google'){ if(gHeat){gHeat.setMap(null);gHeat=null;} gLive.forEach(m=>m.setMap(null)); gLive=[]; if(info) info.close(); } else if(lHist) lHist.clearLayers(); }
+  function clearHist(){
+    if(engine==='google'){
+      if(Array.isArray(gHeat)) gHeat.forEach(c=>c.setMap(null));
+      else if(gHeat&&gHeat.setMap) gHeat.setMap(null);
+      gHeat=null; gLive.forEach(m=>m.setMap(null)); gLive=[]; if(info) info.close();
+    } else if(lHist) lHist.clearLayers();
+  }
   function pinIcon(c,label,count){
     const svg=pinSvg(c,label,count);
     if(engine==='google') return {url:'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg), scaledSize:new google.maps.Size(40,48), anchor:new google.maps.Point(20,46)};
@@ -109,18 +126,17 @@ const MapUI=(()=>{
       L.marker([lat,lng],{icon:pinIcon(c,label,count)}).bindPopup(html,{maxWidth:280}).addTo(mode==='hist'?lHist:lLive);
     }
   }
-  function setHeat(points){ // [{lat,lng,weight}]
+  function setHeat(points){ // [{lat,lng,weight}] — Circles, not the retired visualization.HeatmapLayer (removed in 3.65)
     if(engine==='google'){
-      if(gHeat) gHeat.setMap(null);
-      if(!points.length||!google.maps.visualization) return;
-      gHeat=new google.maps.visualization.HeatmapLayer({
-        data:points.map(p=>({location:new google.maps.LatLng(p.lat,p.lng),weight:p.weight||1})),
-        map:gmap, radius:36, opacity:.7,
-        gradient:['rgba(0,0,0,0)','#1a3a6b','#7CB3FF','#E8C547','#FFB020','#FF6B6B']
-      });
-    }else{
-      // cluster dots already added as pins in renderHist; extra glow not required
+      if(Array.isArray(gHeat)) gHeat.forEach(c=>c.setMap(null));
+      gHeat=(points||[]).map(p=>new google.maps.Circle({
+        map:gmap, center:{lat:p.lat,lng:p.lng},
+        radius:320+Math.min(10,p.weight||1)*90,
+        fillColor:'#FF6B6B', fillOpacity:Math.min(.5,.16+(p.weight||1)*.07),
+        strokeWeight:0, clickable:false
+      }));
     }
+    // Leaflet: the counted pins already show intensity
   }
   function fit(lls, maxZoom=13){
     if(!lls.length) return;
