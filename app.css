@@ -38,7 +38,7 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
   border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.35;box-shadow:var(--shadow)}
 #banner[hidden]{display:none}
 
-#histbar{position:absolute;z-index:1002;top:calc(var(--safe-top) + 68px);left:12px;right:76px;
+#histbar{position:absolute;z-index:1002;top:calc(var(--safe-top) + 68px);left:12px;right:12px;
   border-radius:20px;padding:12px;font-size:13px}
 #histbar[hidden]{display:none}
 #histbar label{color:var(--muted);display:flex;align-items:center;gap:6px;font-weight:600}
@@ -139,3 +139,4 @@ body.leaflet .leaflet-top.leaflet-right{display:none}  /* pinch-zoom is enough; 
 .sheet.dragging{transition:none!important}
 .sheet.dragging #grab{cursor:grabbing}
 #tabs, .fab{transition:bottom .28s cubic-bezier(.22,.8,.3,1)}
+body.filt-open .fab{visibility:hidden;pointer-events:none}
