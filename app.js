@@ -284,6 +284,7 @@ function applyFilt(open, persist=true){
     chip.hidden=filtOpen;
   }
   if(persist) localStorage.filtOpen=filtOpen?'1':'0';
+  document.body.classList.toggle('filt-open', mode==='hist' && filtOpen && !($('#histbar')||{}).hidden);
   if(sheetState!=='collapsed') applySheet(sheetState, false);
 }
 
