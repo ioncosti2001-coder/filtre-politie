@@ -94,11 +94,15 @@ async function fetchNtfy(){            // event-sourced: every message is the fu
   const alerts=[...byId.values()].filter(e=>!e.h).map(e=>({msg_id:e.id,ts:e.ts,text:e.text,kind:e.kind,lat:e.lat,lng:e.lng,place:e.place,cleared:e.cl?1:0}));
   return {now,ttl_minutes:CFG.ttl||120,collector_ts:hb,alerts};
 }
-async function fetchGist(){            // snapshot in a secret GitHub gist (ETag => 304s don't count against the rate limit)
+function gistRaw(file){
+  // Raw gist URL (no API rate limit; CORS *). Cache-bust every 15s; CDN may still hold ~5 min otherwise.
+  const owner=CFG.gistOwner||'ioncosti2001-coder';
+  return `https://gist.githubusercontent.com/${owner}/${GIST}/raw/${file}?_=${Math.floor(Date.now()/15000)}`;
+}
+async function fetchGist(){
   if(!GIST) throw 'lipsește gist-ul (deschide linkul complet)';
-  const r=await fetch('https://api.github.com/gists/'+GIST,{headers:{Accept:'application/vnd.github+json'}});
-  if(!r.ok) throw r.status; const g=await r.json(); const f=g.files&&g.files['alerts.json']; if(!f) throw 'gist gol';
-  const d=JSON.parse(f.content); d.now=Math.floor(Date.now()/1000); d.collector_ts=d.collector_ts; return d;
+  const r=await fetch(gistRaw('alerts.json'),{cache:'no-store'});
+  if(!r.ok) throw r.status; const d=await r.json(); d.now=Math.floor(Date.now()/1000); return d;
 }
 async function load(){
   try{ data=await (CFG.mode==='ntfy'?fetchNtfy():CFG.mode==='gist'?fetchGist():fetchApi()); data.fetched=Date.now();
@@ -205,9 +209,9 @@ async function fetchHistApi(){
 }
 async function fetchHistGist(){
   if(!GIST) throw 'lipsește gist-ul';
-  const r=await fetch('https://api.github.com/gists/'+GIST,{headers:{Accept:'application/vnd.github+json'}});
-  if(!r.ok) throw r.status; const g=await r.json(); const f=g.files&&g.files['history.json']; if(!f) return [];
-  const d=JSON.parse(f.content); return unpackHist(d.alerts);
+  const r=await fetch(gistRaw('history.json'),{cache:'no-store'});
+  if(!r.ok){ if(r.status===404) return []; throw r.status; }
+  const d=await r.json(); return unpackHist(d.alerts);
 }
 async function loadHist(){
   try{
