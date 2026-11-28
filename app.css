@@ -42,7 +42,8 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
   border-radius:20px;padding:12px;font-size:13px}
 #histbar[hidden]{display:none}
 #histbar label{color:var(--muted);display:flex;align-items:center;gap:6px;font-weight:600}
-#histbar .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#histbar .row{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;margin-top:8px}
+#histbar .row label:first-child{grid-column:1/-1}
 #histbar select,#histbar input{border:1px solid var(--line-strong);background:var(--elev);color:var(--text);
   border-radius:12px;padding:8px 10px;font-size:13px;font-weight:600;min-height:40px;color-scheme:dark}
 .pills{display:flex;gap:6px;flex-wrap:wrap}
